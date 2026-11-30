@@ -115,6 +115,8 @@ extension CatalogViewController: UITableViewDataSource {
 extension CatalogViewController: UITableViewDelegate {
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         let screen = makeCollectionScreen(viewModel.collectionId(at: indexPath.row))
+        // в макете экран коллекции без таб-бара
+        screen.hidesBottomBarWhenPushed = true
         navigationController?.pushViewController(screen, animated: true)
     }
 }
