@@ -89,6 +89,35 @@ final class CollectionViewModelTests: XCTestCase {
         XCTAssertNotNil(retry)
     }
 
+    func testAuthorNameLoadedById() {
+        let author = User(
+            id: "John",
+            name: "John Doe",
+            avatar: nil,
+            description: nil,
+            website: "https://john.example",
+            nfts: []
+        )
+        let viewModel = makeViewModel(users: UsersServiceStub(users: [author]))
+
+        loadAndWait(viewModel)
+
+        XCTAssertEqual(viewModel.header?.author, "John Doe")
+        XCTAssertEqual(viewModel.authorURL?.absoluteString, "https://john.example")
+    }
+
+    func testUpdatingBlocksExitUntilSaved() {
+        let viewModel = makeViewModel()
+        loadAndWait(viewModel)
+
+        var states: [Bool] = []
+        viewModel.onUpdatingChange = { states.append($0) }
+        toggleAndWait(viewModel, index: 0) { viewModel.toggleCart(id: "1") }
+
+        XCTAssertEqual(states, [true, false])
+        XCTAssertFalse(viewModel.isUpdating)
+    }
+
     // MARK: - helpers
 
     private func makeViewModel(
@@ -96,14 +125,16 @@ final class CollectionViewModelTests: XCTestCase {
         cart: [String] = [],
         collectionFails: Bool = false,
         profile: ProfileServiceStub? = nil,
-        order: OrderServiceStub? = nil
+        order: OrderServiceStub? = nil,
+        users: UsersServiceStub = UsersServiceStub(users: [])
     ) -> CollectionViewModel {
         CollectionViewModel(
             collectionId: collection.id,
             collectionsService: CollectionServiceStub(collection: collection, fails: collectionFails),
             nftService: NftServiceStub(),
             profileService: profile ?? ProfileServiceStub(likes: likes),
-            orderService: order ?? OrderServiceStub(nfts: cart)
+            orderService: order ?? OrderServiceStub(nfts: cart),
+            usersService: users
         )
     }
 
@@ -195,5 +226,21 @@ private final class OrderServiceStub: OrderService {
     func updateOrder(nfts: [String], completion: @escaping (Result<Order, Error>) -> Void) {
         sentNfts = nfts
         DispatchQueue.main.async { completion(.success(Order(id: "1", nfts: nfts))) }
+    }
+}
+
+private final class UsersServiceStub: UsersService {
+    private let users: [User]
+
+    init(users: [User]) {
+        self.users = users
+    }
+
+    func loadUsers(completion: @escaping (Result<[User], Error>) -> Void) {}
+
+    func loadUser(id: String, completion: @escaping (Result<User, Error>) -> Void) {
+        let result: Result<User, Error> = users.first { $0.id == id }
+            .map { .success($0) } ?? .failure(URLError(.badServerResponse))
+        DispatchQueue.main.async { completion(result) }
     }
 }
