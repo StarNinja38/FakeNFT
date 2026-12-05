@@ -14,6 +14,11 @@ final class CollectionViewModel {
     var onNftChange: ((Int) -> Void)?
     // ошибка лайка или корзины, в замыкание передаю повтор
     var onActionError: ((@escaping () -> Void) -> Void)?
+    // пока идёт запись лайков или корзины, с экрана уходить нельзя,
+    // иначе другая коллекция загрузит старый список и затрёт изменение
+    var onUpdatingChange: ((Bool) -> Void)?
+
+    var isUpdating: Bool { isUpdatingLikes || isUpdatingCart }
 
     private(set) var header: CollectionHeaderModel?
     private(set) var nfts: [Nft] = []
@@ -25,6 +30,7 @@ final class CollectionViewModel {
     private let nftService: NftService
     private let profileService: ProfileService
     private let orderService: OrderService
+    private let usersService: UsersService
 
     private var likes: [String] = []
     private var cartIds: [String] = []
@@ -37,13 +43,15 @@ final class CollectionViewModel {
         collectionsService: CollectionsService,
         nftService: NftService,
         profileService: ProfileService,
-        orderService: OrderService
+        orderService: OrderService,
+        usersService: UsersService
     ) {
         self.collectionId = collectionId
         self.collectionsService = collectionsService
         self.nftService = nftService
         self.profileService = profileService
         self.orderService = orderService
+        self.usersService = usersService
     }
 
     func load() {
@@ -53,7 +61,9 @@ final class CollectionViewModel {
         // все ответы приходят на main, поэтому общие переменные трогаю только оттуда
         let group = DispatchGroup()
         let nftService = nftService
+        let usersService = usersService
         var collection: NftCollection?
+        var author: User?
         var loadedNfts: [Nft] = []
         var profile: Profile?
         var order: Order?
@@ -72,6 +82,12 @@ final class CollectionViewModel {
                     case .failure:
                         failed = true
                     }
+                    group.leave()
+                }
+                // в author приходит id пользователя, имя беру из его профиля
+                group.enter()
+                usersService.loadUser(id: loaded.author) { result in
+                    author = try? result.get()
                     group.leave()
                 }
             case .failure:
@@ -100,13 +116,15 @@ final class CollectionViewModel {
                 self.onError?()
                 return
             }
+            // если пользователь не нашёлся, значит в author уже имя, показываю его как есть
             self.header = CollectionHeaderModel(
                 title: collection.name,
-                author: collection.author,
+                author: author?.name ?? collection.author,
                 description: collection.description,
                 coverURL: collection.coverURL
             )
-            self.authorURL = URL(string: collection.website.trimmingCharacters(in: .whitespaces))
+            let website = author?.website ?? collection.website
+            self.authorURL = URL(string: website.trimmingCharacters(in: .whitespaces))
             self.nfts = loadedNfts
             self.likes = profile.likes
             self.cartIds = order.nfts
@@ -135,11 +153,13 @@ final class CollectionViewModel {
         guard !isUpdatingLikes else { return }
         isUpdatingLikes = true
         onLoadingChange?(true)
+        onUpdatingChange?(isUpdating)
 
         profileService.updateLikes(toggled(id, in: likes)) { [weak self] result in
             guard let self else { return }
             self.isUpdatingLikes = false
             self.onLoadingChange?(false)
+            self.onUpdatingChange?(self.isUpdating)
             switch result {
             case .success(let profile):
                 self.likes = profile.likes
@@ -156,11 +176,13 @@ final class CollectionViewModel {
         guard !isUpdatingCart else { return }
         isUpdatingCart = true
         onLoadingChange?(true)
+        onUpdatingChange?(isUpdating)
 
         orderService.updateOrder(nfts: toggled(id, in: cartIds)) { [weak self] result in
             guard let self else { return }
             self.isUpdatingCart = false
             self.onLoadingChange?(false)
+            self.onUpdatingChange?(self.isUpdating)
             switch result {
             case .success(let order):
                 self.cartIds = order.nfts
