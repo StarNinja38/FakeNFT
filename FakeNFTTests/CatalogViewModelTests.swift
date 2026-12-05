@@ -69,8 +69,14 @@ final class CatalogViewModelTests: XCTestCase {
         result: Result<[NftCollection], Error>
     ) {
         let done = expectation(description: "load finished")
-        viewModel.onCollectionsChange = { done.fulfill() }
-        viewModel.onError = { done.fulfill() }
+        switch result {
+        case .success:
+            viewModel.onCollectionsChange = { done.fulfill() }
+            viewModel.onError = { XCTFail("unexpected error") }
+        case .failure:
+            viewModel.onCollectionsChange = { XCTFail("unexpected content") }
+            viewModel.onError = { done.fulfill() }
+        }
         service.complete(with: result)
         wait(for: [done], timeout: 1)
     }
