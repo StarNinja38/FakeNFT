@@ -123,8 +123,8 @@ final class CollectionViewModel {
                 description: collection.description,
                 coverURL: collection.coverURL
             )
-            let website = author?.website ?? collection.website
-            self.authorURL = URL(string: website.trimmingCharacters(in: .whitespaces))
+            // ссылку из профиля беру, только если она рабочая, иначе остаётся ссылка коллекции
+            self.authorURL = self.webURL(from: author?.website) ?? self.webURL(from: collection.website)
             self.nfts = loadedNfts
             self.likes = profile.likes
             self.cartIds = order.nfts
@@ -197,6 +197,17 @@ final class CollectionViewModel {
 
     private func toggled(_ id: String, in ids: [String]) -> [String] {
         ids.contains(id) ? ids.filter { $0 != id } : ids + [id]
+    }
+
+    private func webURL(from string: String?) -> URL? {
+        guard
+            let string,
+            let url = URL(string: string.trimmingCharacters(in: .whitespaces)),
+            let scheme = url.scheme?.lowercased(),
+            ["http", "https"].contains(scheme),
+            url.host?.isEmpty == false
+        else { return nil }
+        return url
     }
 
     private func notifyChange(of id: String) {
