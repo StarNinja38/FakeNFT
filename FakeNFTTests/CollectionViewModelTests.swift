@@ -118,6 +118,48 @@ final class CollectionViewModelTests: XCTestCase {
         XCTAssertFalse(viewModel.isUpdating)
     }
 
+    func testUpdatingErrorUnblocksExitAndGivesRetry() {
+        let order = OrderServiceStub(nfts: [])
+        order.holdsUpdate = true
+        let viewModel = makeViewModel(order: order)
+        loadAndWait(viewModel)
+
+        var states: [Bool] = []
+        var retry: (() -> Void)?
+        viewModel.onUpdatingChange = { states.append($0) }
+        viewModel.onNftChange = { _ in XCTFail("cart should not change") }
+        viewModel.onActionError = { retry = $0 }
+        viewModel.toggleCart(id: "1")
+
+        // ответа ещё нет, выход закрыт
+        XCTAssertEqual(states, [true])
+        XCTAssertTrue(viewModel.isUpdating)
+
+        order.heldCompletion?(.failure(URLError(.notConnectedToInternet)))
+
+        XCTAssertEqual(states, [true, false])
+        XCTAssertFalse(viewModel.isUpdating)
+        XCTAssertFalse(viewModel.cellModel(at: 0).isInCart)
+        XCTAssertNotNil(retry)
+    }
+
+    func testBrokenAuthorSiteKeepsCollectionLink() {
+        let author = User(
+            id: "John",
+            name: "John Doe",
+            avatar: nil,
+            description: nil,
+            website: "example.com",
+            nfts: []
+        )
+        let viewModel = makeViewModel(users: UsersServiceStub(users: [author]))
+
+        loadAndWait(viewModel)
+
+        XCTAssertEqual(viewModel.header?.author, "John Doe")
+        XCTAssertEqual(viewModel.authorURL?.absoluteString, "https://practicum.yandex.ru")
+    }
+
     // MARK: - helpers
 
     private func makeViewModel(
@@ -223,8 +265,16 @@ private final class OrderServiceStub: OrderService {
         DispatchQueue.main.async { completion(.success(Order(id: "1", nfts: self.nfts))) }
     }
 
+    // если задано, ответ не приходит, пока тест сам не вызовет замыкание
+    var holdsUpdate = false
+    private(set) var heldCompletion: ((Result<Order, Error>) -> Void)?
+
     func updateOrder(nfts: [String], completion: @escaping (Result<Order, Error>) -> Void) {
         sentNfts = nfts
+        if holdsUpdate {
+            heldCompletion = completion
+            return
+        }
         DispatchQueue.main.async { completion(.success(Order(id: "1", nfts: nfts))) }
     }
 }
