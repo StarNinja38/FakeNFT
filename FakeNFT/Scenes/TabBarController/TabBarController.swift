@@ -30,8 +30,12 @@ final class TabBarController: UITabBarController {
                         collectionsService: services.collectionsService,
                         nftService: services.nftService,
                         profileService: services.profileService,
-                        orderService: services.orderService
-                    )
+                        orderService: services.orderService,
+                        usersService: services.usersService
+                    ),
+                    makeNftScreen: { nftId in
+                        NftDetailAssembly(servicesAssembler: services).build(with: NftDetailInput(id: nftId))
+                    }
                 )
             }
         )

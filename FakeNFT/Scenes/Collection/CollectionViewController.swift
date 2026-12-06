@@ -5,6 +5,7 @@ final class CollectionViewController: UIViewController, LoadingView, ErrorView {
     let activityIndicator = UIActivityIndicatorView(style: .large)
 
     private let viewModel: CollectionViewModel
+    private let makeNftScreen: (String) -> UIViewController
 
     private let columns: CGFloat = 3
     private let sideInset: CGFloat = 16
@@ -35,8 +36,9 @@ final class CollectionViewController: UIViewController, LoadingView, ErrorView {
     // по нему считаю высоту шапки
     private let sizingHeader = CollectionHeaderView()
 
-    init(viewModel: CollectionViewModel) {
+    init(viewModel: CollectionViewModel, makeNftScreen: @escaping (String) -> UIViewController) {
         self.viewModel = viewModel
+        self.makeNftScreen = makeNftScreen
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -56,6 +58,11 @@ final class CollectionViewController: UIViewController, LoadingView, ErrorView {
         showErrorIfPossible()
     }
 
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        setBackEnabled(true)
+    }
+
     private func setupView() {
         view.backgroundColor = .ypWhite
 
@@ -63,6 +70,7 @@ final class CollectionViewController: UIViewController, LoadingView, ErrorView {
         appearance.configureWithTransparentBackground()
         navigationItem.standardAppearance = appearance
         navigationItem.scrollEdgeAppearance = appearance
+        navigationItem.backButtonDisplayMode = .minimal
 
         view.addSubview(collectionView)
         view.addSubview(activityIndicator)
@@ -84,10 +92,36 @@ final class CollectionViewController: UIViewController, LoadingView, ErrorView {
         }
         viewModel.onLoadingChange = { [weak self] isLoading in
             isLoading ? self?.showLoading() : self?.hideLoading()
+            // пока идёт запрос, повторные нажатия не принимаю
+            self?.collectionView.isUserInteractionEnabled = !isLoading
         }
         viewModel.onError = { [weak self] in
             self?.showErrorIfPossible()
         }
+        viewModel.onNftChange = { [weak self] index in
+            self?.collectionView.reloadItems(at: [IndexPath(item: index, section: 0)])
+        }
+        viewModel.onActionError = { [weak self] retry in
+            guard let self, self.presentedViewController == nil else { return }
+            self.showNetworkError(retry: retry)
+        }
+        viewModel.onUpdatingChange = { [weak self] isUpdating in
+            self?.setBackEnabled(!isUpdating)
+        }
+    }
+
+    // прячу кнопку назад и отключаю свайп, пока сервер не сохранил лайк или корзину
+    private func setBackEnabled(_ isEnabled: Bool) {
+        navigationItem.setHidesBackButton(!isEnabled, animated: true)
+        navigationController?.interactivePopGestureRecognizer?.isEnabled = isEnabled
+        if #available(iOS 26.0, *) {
+            navigationController?.interactiveContentPopGestureRecognizer?.isEnabled = isEnabled
+        }
+    }
+
+    private func openAuthorSite() {
+        guard let url = viewModel.authorURL else { return }
+        navigationController?.pushViewController(WebViewController(url: url), animated: true)
     }
 
     // как в каталоге, алерт только когда экран виден и поверх ничего не открыто
@@ -109,7 +143,14 @@ extension CollectionViewController: UICollectionViewDataSource {
 
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         let cell: NftCollectionCell = collectionView.dequeueReusableCell(indexPath: indexPath)
-        cell.configure(with: viewModel.cellModel(at: indexPath.item))
+        let model = viewModel.cellModel(at: indexPath.item)
+        cell.configure(with: model)
+        cell.onLikeTap = { [weak self] in
+            self?.viewModel.toggleLike(id: model.id)
+        }
+        cell.onCartTap = { [weak self] in
+            self?.viewModel.toggleCart(id: model.id)
+        }
         return cell
     }
 
@@ -128,6 +169,9 @@ extension CollectionViewController: UICollectionViewDataSource {
         if let model = viewModel.header {
             header.configure(with: model)
         }
+        header.onAuthorTap = { [weak self] in
+            self?.openAuthorSite()
+        }
         return header
     }
 }
@@ -135,6 +179,11 @@ extension CollectionViewController: UICollectionViewDataSource {
 // MARK: - UICollectionViewDelegateFlowLayout
 
 extension CollectionViewController: UICollectionViewDelegateFlowLayout {
+    func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+        let nftId = viewModel.cellModel(at: indexPath.item).id
+        present(makeNftScreen(nftId), animated: true)
+    }
+
     func collectionView(
         _ collectionView: UICollectionView,
         layout collectionViewLayout: UICollectionViewLayout,

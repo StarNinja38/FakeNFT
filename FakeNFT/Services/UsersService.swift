@@ -2,6 +2,7 @@ import Foundation
 
 protocol UsersService {
     func loadUsers(completion: @escaping (Result<[User], Error>) -> Void)
+    func loadUser(id: String, completion: @escaping (Result<User, Error>) -> Void)
 }
 
 final class UsersServiceImpl: UsersService {
@@ -18,5 +19,9 @@ final class UsersServiceImpl: UsersService {
             completionQueue: .global(qos: .userInitiated),
             onResponse: completion
         )
+    }
+
+    func loadUser(id: String, completion: @escaping (Result<User, Error>) -> Void) {
+        networkClient.send(request: UserByIdRequest(id: id), type: User.self, onResponse: completion)
     }
 }
